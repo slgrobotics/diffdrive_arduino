@@ -7,6 +7,7 @@
 
 #include "hardware_interface/handle.hpp"
 #include "battery.h"
+#include "state_interface_bindings.h"
 
 // The official broadcaster expects percentage on a 0..100 scale and a bool
 // presence interface. Keep Battery's internal SOC fraction for charge calculations.
@@ -16,9 +17,9 @@ public:
   std::vector<hardware_interface::StateInterface::ConstSharedPtr> export_interfaces(Battery & battery)
   {
     std::vector<hardware_interface::StateInterface::ConstSharedPtr> result;
+    bindings_.clear();
     auto add = [&](const char * interface, double * value) {
-      result.emplace_back(std::make_shared<hardware_interface::StateInterface>(
-        battery.name, interface, value));
+      result.emplace_back(bindings_.add(battery.name, interface, value));
     };
     add("battery_voltage", &battery.voltage);
     add("battery_temperature", &battery.temperature);
@@ -42,10 +43,12 @@ public:
   {
     percentage_ = std::isfinite(battery.percentage) ?
       std::clamp(battery.percentage, 0.0, 1.0) * 100.0 : NAN;
+    bindings_.update();
     if (present_) { (void)present_->set_value(battery.present != 0.0); }
   }
 
 private:
+  StateInterfaceBindings bindings_;
   double percentage_ = NAN;
   std::shared_ptr<hardware_interface::StateInterface> present_;
 };

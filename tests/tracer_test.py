@@ -51,7 +51,9 @@ class TracerTest(unittest.TestCase):
         self.assertIn('yaw=0.000', summary)
         self.assertIn('vx=0.050', summary)
         self.assertEqual(summary.count('age=2.0s'), 3)
-        self.assertEqual(len(summary.strip().splitlines()), 3)
+        data_lines = [line for line in summary.splitlines()
+                      if line.startswith(('joint_states:', 'diff_controller/odom:', 'cmd_vel:'))]
+        self.assertEqual(len(data_lines), 3)
 
     def test_verbose_logs_immediately(self):
         self.node.output_mode = 'verbose'

@@ -30,7 +30,7 @@ public:
 
   std::vector<hardware_interface::StateInterface::ConstSharedPtr> on_export_state_interfaces() override;
 
-  std::vector<hardware_interface::CommandInterface> export_command_interfaces() override;
+  std::vector<hardware_interface::CommandInterface::SharedPtr> on_export_command_interfaces() override;
 
   CallbackReturn on_activate(const rclcpp_lifecycle::State & previous_state) override;
 
@@ -47,6 +47,7 @@ private:
   void initializeArduino();
   bool ensureArduinoConnected();
   void handleRuntimeSerialError(const std::exception &error);
+  void resetWheelCommands();
 
   bool battery_current_measured_ = false;
   Config cfg_;
@@ -54,6 +55,9 @@ private:
 
   Wheel l_wheel_;
   Wheel r_wheel_;
+  StateInterfaceBindings state_bindings_;
+  hardware_interface::CommandInterface::SharedPtr left_command_;
+  hardware_interface::CommandInterface::SharedPtr right_command_;
 
   Range range_f_l_;
   Range range_f_r_;

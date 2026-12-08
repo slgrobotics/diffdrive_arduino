@@ -75,6 +75,12 @@ ament_export_dependencies(
 
 if(BUILD_TESTING)
   enable_testing()
+  add_executable(hardware_interfaces_test tests/hardware_interfaces_test.cpp)
+  target_include_directories(hardware_interfaces_test PRIVATE include)
+  target_link_libraries(hardware_interfaces_test PRIVATE diffdrive_arduino Threads::Threads
+    ${hardware_interface_TARGETS} rclcpp::rclcpp ${sensor_msgs_TARGETS})
+  add_test(NAME hardware_interfaces_test COMMAND hardware_interfaces_test)
+  set_tests_properties(hardware_interfaces_test PROPERTIES TIMEOUT 20)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   add_test(NAME tracer_test COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/tracer_test.py)
   set_tests_properties(tracer_test PROPERTIES ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")

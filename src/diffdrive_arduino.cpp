@@ -143,9 +143,9 @@ std::vector<hardware_interface::StateInterface::ConstSharedPtr>
 DiffDriveArduino::on_export_state_interfaces()
 {
   std::vector<hardware_interface::StateInterface::ConstSharedPtr> state_interfaces;
+  state_bindings_.clear();
   auto add = [&](const std::string & name, const char * interface, double * value) {
-    state_interfaces.emplace_back(
-      std::make_shared<hardware_interface::StateInterface>(name, interface, value));
+    state_interfaces.emplace_back(state_bindings_.add(name, interface, value));
   };
   add(l_wheel_.name, hardware_interface::HW_IF_VELOCITY, &l_wheel_.vel);
   add(l_wheel_.name, hardware_interface::HW_IF_POSITION, &l_wheel_.pos);
@@ -160,16 +160,22 @@ DiffDriveArduino::on_export_state_interfaces()
   return state_interfaces;
 }
 
-std::vector<hardware_interface::CommandInterface> DiffDriveArduino::export_command_interfaces()
+std::vector<hardware_interface::CommandInterface::SharedPtr>
+DiffDriveArduino::on_export_command_interfaces()
 {
-  // We need to set up a velocity command interface for each wheel
+  left_command_ = std::make_shared<hardware_interface::CommandInterface>(
+    l_wheel_.name, hardware_interface::HW_IF_VELOCITY);
+  right_command_ = std::make_shared<hardware_interface::CommandInterface>(
+    r_wheel_.name, hardware_interface::HW_IF_VELOCITY);
+  resetWheelCommands();
+  return {left_command_, right_command_};
+}
 
-  std::vector<hardware_interface::CommandInterface> command_interfaces;
-
-  command_interfaces.emplace_back(hardware_interface::CommandInterface(l_wheel_.name, hardware_interface::HW_IF_VELOCITY, &l_wheel_.cmd));
-  command_interfaces.emplace_back(hardware_interface::CommandInterface(r_wheel_.name, hardware_interface::HW_IF_VELOCITY, &r_wheel_.cmd));
-
-  return command_interfaces;
+void DiffDriveArduino::resetWheelCommands()
+{
+  l_wheel_.cmd = r_wheel_.cmd = 0.0;
+  if (left_command_) { (void)left_command_->set_value(0.0); }
+  if (right_command_) { (void)right_command_->set_value(0.0); }
 }
 
 hardware_interface::CallbackReturn DiffDriveArduino::on_activate(const rclcpp_lifecycle::State & /*previous_state*/)
@@ -178,7 +184,7 @@ hardware_interface::CallbackReturn DiffDriveArduino::on_activate(const rclcpp_li
 
   encoders_initialized_ = false;
   runtime_reconnect_enabled_ = false;
-  l_wheel_.cmd = r_wheel_.cmd = 0.0;
+  resetWheelCommands();
   if (!arduino_.connected())
   {
     RCLCPP_ERROR(
@@ -215,8 +221,9 @@ void DiffDriveArduino::initializeArduino()
   }
   l_wheel_.setEncoderBaseline(left);
   r_wheel_.setEncoderBaseline(right);
-  l_wheel_.cmd = r_wheel_.cmd = 0.0;
+  resetWheelCommands();
   l_wheel_.vel = r_wheel_.vel = 0.0;
+  state_bindings_.update();
   time_ = std::chrono::steady_clock::now();
   encoders_initialized_ = true;
   RCLCPP_INFO(logger_, "Encoder baseline: left=%d right=%d", left, right);
@@ -265,8 +272,9 @@ void DiffDriveArduino::handleRuntimeSerialError(const std::exception &error)
 {
   arduino_.close();
   encoders_initialized_ = false;
-  l_wheel_.cmd = r_wheel_.cmd = 0.0;
+  resetWheelCommands();
   l_wheel_.vel = r_wheel_.vel = 0.0;
+  state_bindings_.update();
   next_reconnect_attempt_ =
     std::chrono::steady_clock::now() + std::chrono::seconds(cfg_.reconnect_interval);
   RCLCPP_ERROR(
@@ -280,8 +288,9 @@ hardware_interface::CallbackReturn DiffDriveArduino::on_deactivate(const rclcpp_
 
   runtime_reconnect_enabled_ = false;
   encoders_initialized_ = false;
-  l_wheel_.cmd = r_wheel_.cmd = 0.0;
+  resetWheelCommands();
   l_wheel_.vel = r_wheel_.vel = 0.0;
+  state_bindings_.update();
   try
   {
     if (arduino_.connected())
@@ -340,6 +349,7 @@ hardware_interface::return_type DiffDriveArduino::read(
     }
     l_wheel_.updateEncoder(left, deltaSeconds);
     r_wheel_.updateEncoder(right, deltaSeconds);
+    state_bindings_.update();
     time_ = new_time;
 
     if ((++bat_cnt_) > 10)
@@ -393,6 +403,7 @@ hardware_interface::return_type DiffDriveArduino::read(
       range_f_r_.setRange(front_right);
       range_b_l_.setRange(back_left);
       range_b_r_.setRange(back_right);
+      state_bindings_.update();
     }
     else
     {
@@ -462,6 +473,11 @@ hardware_interface::return_type DiffDriveArduino::write(
 
   try
   {
+    // Controllers now write into handle-owned storage, not Wheel::cmd.
+    const auto left = left_command_ ? left_command_->get_optional<double>() : std::nullopt;
+    const auto right = right_command_ ? right_command_->get_optional<double>() : std::nullopt;
+    l_wheel_.cmd = left && std::isfinite(*left) ? *left : 0.0;
+    r_wheel_.cmd = right && std::isfinite(*right) ? *right : 0.0;
     //RCLCPP_INFO(logger_, "cmds: %f %f  sending: %d %d", l_wheel_.cmd, r_wheel_.cmd, l_wheel_.getRawCmd(), r_wheel_.getRawCmd());
 
     arduino_.setMotorValues(l_wheel_.getRawCmd(), r_wheel_.getRawCmd());
